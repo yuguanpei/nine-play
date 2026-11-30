@@ -273,7 +273,6 @@ final class DashboardTransition extends View {
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
     private final Paint panelMask = new Paint();
     private final RectF between = new RectF();
-    private final RectF mediaClip = new RectF();
     private final PositionedLine title = new PositionedLine();
     private final PositionedLine artist = new PositionedLine();
     private final float density;
@@ -316,23 +315,26 @@ final class DashboardTransition extends View {
         positionLine(expanded.title, compact.title, title);
         positionLine(expanded.artist, compact.artist, artist);
         for (Map.Entry<String, Piece> entry : expanded.pieces.entrySet()) {
-            if (!mediaOverlay(entry.getKey())) drawPiece(canvas, entry.getKey(), entry.getValue(), compact.pieces.get(entry.getKey()));
+            if (!foregroundPiece(entry.getKey())) drawPiece(canvas, entry.getKey(), entry.getValue(), compact.pieces.get(entry.getKey()));
         }
         for (Map.Entry<String, Piece> entry : compact.pieces.entrySet()) {
-            if (!expanded.pieces.containsKey(entry.getKey()) && !mediaOverlay(entry.getKey())) {
+            if (!expanded.pieces.containsKey(entry.getKey()) && !foregroundPiece(entry.getKey())) {
                 drawPiece(canvas, entry.getKey(), null, entry.getValue());
             }
         }
         drawMediaLine(canvas, title);
         drawMediaLine(canvas, artist);
+        // Keep the moving curve above the media card, with notices still in front.
+        drawPiece(canvas, "speed curve", expanded.pieces.get("speed curve"), compact.pieces.get("speed curve"));
         drawPiece(canvas, "shared destination", expanded.pieces.get("shared destination"), compact.pieces.get("shared destination"));
         drawPiece(canvas, "notification", expanded.pieces.get("notification"), compact.pieces.get("notification"));
         drawPiece(canvas, "compact notification", expanded.pieces.get("compact notification"),
                 compact.pieces.get("compact notification"));
     }
 
-    private static boolean mediaOverlay(String key) {
-        return "shared destination".equals(key) || "notification".equals(key) || "compact notification".equals(key);
+    private static boolean foregroundPiece(String key) {
+        return "speed curve".equals(key) || "shared destination".equals(key)
+                || "notification".equals(key) || "compact notification".equals(key);
     }
 
     private void drawPiece(Canvas canvas, String key, Piece from, Piece to) {
@@ -357,16 +359,7 @@ final class DashboardTransition extends View {
             return;
         }
         interpolate(from.bounds, to.bounds, between);
-        if ("speed curve".equals(key) && expanded.mediaBounds != null && compact.mediaBounds != null) {
-            interpolate(expanded.mediaBounds, compact.mediaBounds, mediaClip);
-            // At the compact endpoint the chart and the panel already share a fading edge.
-            mediaClip.right = mix(expanded.mediaBounds.right, Math.min(compact.mediaBounds.right, to.bounds.left));
-            int save = canvas.save();
-            canvas.clipOutRect(mediaClip);
-            draw(canvas, progress <= 0 ? from : to, between, mix(from.alpha, to.alpha));
-            canvas.restoreToCount(save);
-            return;
-        } else if ("time".equals(key)) {
+        if ("time".equals(key)) {
             // The clock crosses the icon row when it moves from the left to the center.
             between.offset(0, 28 * density * (float) Math.sin(Math.PI * progress));
         } else if ("speed".equals(key) || "unit".equals(key)) {

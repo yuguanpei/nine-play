@@ -202,7 +202,7 @@ public final class DashboardActivity extends Activity implements LocationListene
     private float expandedSpeedSize, expandedSpeedLimit;
     private int expandedSpeedHeight;
     private boolean compactDashboard;
-    private int screenLeftInset, screenRightInset;
+    private int screenLeftInset, screenRightInset, screenTopInset, screenBottomInset;
     private final Map<TextView, TextTone> textTones = new WeakHashMap<>();
     private FrameLayout lowerLeft;
     private View musicPanel;
@@ -807,6 +807,7 @@ public final class DashboardActivity extends Activity implements LocationListene
     }
 
     private void makeDashboard() {
+        if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         FrameLayout root = new FrameLayout(this);
         dashboardStage = new DashboardStage(this, dp(10), dp(18), dp(17));
         root.addView(dashboardStage, new FrameLayout.LayoutParams(-1, -1));
@@ -816,19 +817,27 @@ public final class DashboardActivity extends Activity implements LocationListene
         applyDashboardPadding();
         if (Build.VERSION.SDK_INT >= 28) {
             WindowManager.LayoutParams attrs = getWindow().getAttributes();
-            attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            attrs.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(attrs);
             root.setOnApplyWindowInsetsListener((view, insets) -> {
                 android.view.DisplayCutout cutout = insets.getDisplayCutout();
                 int left = cutout == null ? 0 : cutout.getSafeInsetLeft();
-                boolean leftChanged = screenLeftInset != left;
                 screenLeftInset = left;
                 screenRightInset = cutout == null ? 0 : cutout.getSafeInsetRight();
+                screenTopInset = cutout == null ? 0 : cutout.getSafeInsetTop();
+                screenBottomInset = cutout == null ? 0 : cutout.getSafeInsetBottom();
                 applyDashboardPadding();
-                if (leftChanged && compactDashboard) positionCompactDashboard();
+                if (compactDashboard) positionCompactDashboard();
                 return insets;
             });
         }
+        root.addOnLayoutChangeListener((view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                applyDashboardPadding();
+            }
+        });
         setContentView(root);
 
         LinearLayout instruments = group(true);
@@ -1081,10 +1090,38 @@ public final class DashboardActivity extends Activity implements LocationListene
         addReceivedCard(lowerLeft);
         expandedNotice = addNotificationCard(lowerLeft, false);
         setupCompactDashboard(instruments, mapPanel, mapVisuals);
+        applyDashboardPadding();
     }
 
     private void applyDashboardPadding() {
-        dashboardRoot.setPadding(dp(11), dp(12), Math.max(screenRightInset, dp(16)), dp(12));
+        int width = dashboardRoot.getWidth(), height = dashboardRoot.getHeight();
+        if (width <= 0 || height <= 0) {
+            width = getResources().getDisplayMetrics().widthPixels;
+            height = getResources().getDisplayMetrics().heightPixels;
+        }
+        int edge = Math.max(dp(4), Math.min(dp(8), Math.round(Math.min(width, height) * .015f)));
+        // Fill the window; reserve camera space in content instead of a full-height blank strip.
+        dashboardRoot.setPadding(edge, Math.max(edge, screenTopInset), edge, Math.max(edge, screenBottomInset));
+        if (speedCard != null) speedCard.setPadding(expandedLeftPadding(15), dp(8), dp(15), dp(7));
+        if (musicPanel != null && !compactDashboard) padMediaCard(musicPanel);
+        if (receivedCard != null) {
+            receivedCard.setPadding(compactDashboard ? dp(11) : expandedLeftPadding(11), dp(7), dp(10), dp(7));
+        }
+        if (expandedNotice != null) padMediaCard(expandedNotice.getChildAt(0));
+        int right = Math.max(0, screenRightInset - edge);
+        if (mapChrome != null) mapChrome.setPadding(0, 0, right, 0);
+        if (compactGuidance != null) {
+            FrameLayout.LayoutParams box = (FrameLayout.LayoutParams) compactGuidance.getLayoutParams();
+            int margin = dp(8) + right;
+            if (box.rightMargin != margin) {
+                box.rightMargin = margin;
+                compactGuidance.setLayoutParams(box);
+            }
+        }
+    }
+
+    private int expandedLeftPadding(int normalDp) {
+        return Math.max(dp(normalDp), screenLeftInset + dp(7) - dashboardRoot.getPaddingLeft());
     }
 
     @Override public void onBackPressed() {
@@ -1315,6 +1352,7 @@ public final class DashboardActivity extends Activity implements LocationListene
         updateNoticeVisibility(false);
         updateNoticeProgress();
         if (bluetooth != null) refreshMusic();
+        applyDashboardPadding();
     }
 
     private void settleCompactMode(boolean compact) {
@@ -4242,7 +4280,7 @@ public final class DashboardActivity extends Activity implements LocationListene
     }
 
     private void padMediaCard(View view) {
-        pad(view, 12, 8, 12, 10);
+        view.setPadding(expandedLeftPadding(12), dp(8), dp(12), dp(10));
     }
 
     private int dp(int value) { return Math.round(getResources().getDisplayMetrics().density * value); }
