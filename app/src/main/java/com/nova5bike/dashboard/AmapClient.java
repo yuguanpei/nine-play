@@ -60,6 +60,13 @@ final class AmapClient {
         return results;
     }
 
+    String addressAt(Route.Point point) throws IOException, JSONException {
+        JSONObject result = request(Uri.parse("https://restapi.amap.com/v3/geocode/regeo").buildUpon()
+                .appendQueryParameter("location", point.parameter())
+                .appendQueryParameter("extensions", "base")).optJSONObject("regeocode");
+        return addressText(result, "formatted_address");
+    }
+
     String placeLabel(Route.Point point) throws IOException, JSONException {
         Uri.Builder uri = Uri.parse("https://restapi.amap.com/v3/geocode/regeo").buildUpon()
                 .appendQueryParameter("location", point.parameter())

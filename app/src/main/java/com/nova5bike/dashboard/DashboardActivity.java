@@ -316,6 +316,8 @@ public final class DashboardActivity extends Activity implements LocationListene
     private boolean recoveringRoute;
     private long nextReroute;
     private long navigationSavedAt = -1;
+    private int homeSaveGeneration;
+    private TextView homeAddressValue;
     private boolean visible, mapReady;
     private boolean headingUp = true, idleHeadingUp = true, routeOverview, overviewHeadingUp, turnsExpanded;
     private static final long OVERVIEW_TIMEOUT_MS = 15_000;
@@ -2184,10 +2186,10 @@ public final class DashboardActivity extends Activity implements LocationListene
         AlertDialog dialog = dialogBuilder().setTitle("设置").setView(scroller)
                 .setNegativeButton("返回", null).create();
         AmapClient.Place home = homePlace();
-        addSettingsRow(entries, "家的地址", home == null ? "未设置" : home.name, () -> {
+        homeAddressValue = addSettingsRow(entries, "家的地址", home == null ? "未设置" : home.name, () -> {
             dialog.dismiss();
             showPlaceSearch(true);
-        });
+        }, 3);
         Switch association = new Switch(dialog.getContext());
         ninebotLinkSwitch = association;
         styleLabel(association, "九号APP关联", 15, TextTone.PRIMARY, false);
@@ -2198,7 +2200,10 @@ public final class DashboardActivity extends Activity implements LocationListene
         association.setOnClickListener(v -> changeNinebotAssociation(association.isChecked()));
         entries.addView(association, new LinearLayout.LayoutParams(-1, dp(40)));
         addSettingsRow(entries, "版本号", installedVersion(), null);
-        dialog.setOnDismissListener(v -> ninebotLinkSwitch = null);
+        dialog.setOnDismissListener(v -> {
+            ninebotLinkSwitch = null;
+            homeAddressValue = null;
+        });
         showCenteredDialog(dialog);
     }
 
@@ -2227,7 +2232,12 @@ public final class DashboardActivity extends Activity implements LocationListene
         if (request == REQUEST_NINEBOT_WIDGET) ninebot.bindingFinished();
     }
 
-    private void addSettingsRow(LinearLayout parent, String labelText, String valueText, Runnable action) {
+    private TextView addSettingsRow(LinearLayout parent, String labelText, String valueText, Runnable action) {
+        return addSettingsRow(parent, labelText, valueText, action, 1);
+    }
+
+    private TextView addSettingsRow(LinearLayout parent, String labelText, String valueText, Runnable action,
+            int maxLines) {
         LinearLayout row = group(false);
         row.setGravity(Gravity.CENTER_VERTICAL);
         pad(row, 4, 0, 4, 0);
@@ -2235,8 +2245,12 @@ public final class DashboardActivity extends Activity implements LocationListene
         oneLine(name);
         row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
         TextView value = label(valueText, 14, TextTone.SECONDARY, false);
-        oneLine(value);
-        value.setMaxWidth(dp(180));
+        if (maxLines == 1) oneLine(value);
+        else {
+            value.setMaxLines(maxLines);
+            value.setEllipsize(TextUtils.TruncateAt.END);
+        }
+        value.setMaxWidth(dp(maxLines == 1 ? 180 : 300));
         row.addView(value, new LinearLayout.LayoutParams(-2, -2));
         if (action != null) {
             row.setBackground(clickable(Color.TRANSPARENT, 8));
@@ -2246,7 +2260,9 @@ public final class DashboardActivity extends Activity implements LocationListene
             pad(arrow, 8, 0, 0, 0);
             row.addView(arrow);
         }
-        parent.addView(row, new LinearLayout.LayoutParams(-1, dp(40)));
+        row.setMinimumHeight(dp(40));
+        parent.addView(row, new LinearLayout.LayoutParams(-1, maxLines == 1 ? dp(40) : -2));
+        return value;
     }
 
     private String installedVersion() {
@@ -3335,9 +3351,33 @@ public final class DashboardActivity extends Activity implements LocationListene
     }
 
     private void saveHome(AmapClient.Place place) {
+        homeSaveGeneration++;
         getPreferences(MODE_PRIVATE).edit().putString(HOME_POINT, place.point.parameter())
                 .putString(HOME_NAME, place.name).putString(HOME_ADDRESS, place.address).apply();
         toast("家的地址已保存");
+    }
+
+    private void saveMapHome(Route.Point point) {
+        saveHome(new AmapClient.Place("地图位置 · " + point.parameter(), "", point));
+        int generation = homeSaveGeneration;
+        requests.execute(() -> {
+            String address;
+            try {
+                address = amap.addressAt(point);
+            } catch (IOException | JSONException exception) {
+                return; // The selected coordinates remain usable when address lookup is unavailable.
+            }
+            if (address.isEmpty()) return;
+            runOnUiThread(() -> {
+                if (isDestroyed() || generation != homeSaveGeneration) return;
+                AmapClient.Place saved = homePlace();
+                if (saved == null || !saved.point.parameter().equals(point.parameter())) return;
+                // Resolve only the display text; navigation keeps the exact selected point.
+                getPreferences(MODE_PRIVATE).edit().putString(HOME_NAME, address)
+                        .putString(HOME_ADDRESS, address).apply();
+                if (homeAddressValue != null) homeAddressValue.setText(address);
+            });
+        });
     }
 
     private void navigateHome() {
@@ -3590,9 +3630,11 @@ public final class DashboardActivity extends Activity implements LocationListene
         if (!visible || isFinishing()) return;
         map.showPickedPoint(point);
         AlertDialog dialog = dialogBuilder()
-                .setTitle("导航到此处？")
-                .setMessage(destination != null ? "确认后将更换当前目的地。" : "从当前位置规划路线。")
+                .setTitle("使用此位置")
+                .setMessage(destination != null ? "导航到此处将替换当前路线；设置为家可保存此位置。"
+                        : "可以导航到此处，也可以将此位置设置为家。")
                 .setNegativeButton("取消", null)
+                .setNeutralButton("设置为家", (prompt, which) -> saveMapHome(point))
                 .setPositiveButton("开始导航", (prompt, which) ->
                         selectPlace(new AmapClient.Place("地图选点", "", point)))
                 .create();
