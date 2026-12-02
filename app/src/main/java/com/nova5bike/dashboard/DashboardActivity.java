@@ -202,7 +202,7 @@ public final class DashboardActivity extends Activity implements LocationListene
     private float expandedSpeedSize, expandedSpeedLimit;
     private int expandedSpeedHeight;
     private boolean compactDashboard;
-    private int screenLeftInset, screenRightInset, screenTopInset, screenBottomInset;
+    private int screenRightInset, screenTopInset, screenBottomInset;
     private final Map<TextView, TextTone> textTones = new WeakHashMap<>();
     private FrameLayout lowerLeft;
     private View musicPanel;
@@ -620,8 +620,12 @@ public final class DashboardActivity extends Activity implements LocationListene
     }
 
     private void fullscreen() {
+        fullscreen(getWindow());
+    }
+
+    private void fullscreen(Window window) {
         if (Build.VERSION.SDK_INT >= 30) {
-            WindowInsetsController controller = getWindow().getInsetsController();
+            WindowInsetsController controller = window.getInsetsController();
             if (controller != null) {
                 controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
                 int lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
@@ -630,10 +634,10 @@ public final class DashboardActivity extends Activity implements LocationListene
                 controller.hide(WindowInsets.Type.systemBars());
             }
         } else {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+            window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
             int lightBars = theme.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
                     | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-            getWindow().getDecorView().setSystemUiVisibility(5894 | lightBars);
+            window.getDecorView().setSystemUiVisibility(5894 | lightBars);
         }
     }
 
@@ -825,8 +829,6 @@ public final class DashboardActivity extends Activity implements LocationListene
             getWindow().setAttributes(attrs);
             root.setOnApplyWindowInsetsListener((view, insets) -> {
                 android.view.DisplayCutout cutout = insets.getDisplayCutout();
-                int left = cutout == null ? 0 : cutout.getSafeInsetLeft();
-                screenLeftInset = left;
                 screenRightInset = cutout == null ? 0 : cutout.getSafeInsetRight();
                 screenTopInset = cutout == null ? 0 : cutout.getSafeInsetTop();
                 screenBottomInset = cutout == null ? 0 : cutout.getSafeInsetBottom();
@@ -1102,12 +1104,12 @@ public final class DashboardActivity extends Activity implements LocationListene
             height = getResources().getDisplayMetrics().heightPixels;
         }
         int edge = Math.max(dp(4), Math.min(dp(8), Math.round(Math.min(width, height) * .015f)));
-        // Fill the window; reserve camera space in content instead of a full-height blank strip.
+        // Keep even window edges; left instruments do not reserve camera space.
         dashboardRoot.setPadding(edge, Math.max(edge, screenTopInset), edge, Math.max(edge, screenBottomInset));
-        if (speedCard != null) speedCard.setPadding(expandedLeftPadding(15), dp(8), dp(15), dp(7));
+        if (speedCard != null) speedCard.setPadding(dp(15), dp(8), dp(15), dp(7));
         if (musicPanel != null && !compactDashboard) padMediaCard(musicPanel);
         if (receivedCard != null) {
-            receivedCard.setPadding(compactDashboard ? dp(11) : expandedLeftPadding(11), dp(7), dp(10), dp(7));
+            receivedCard.setPadding(dp(11), dp(7), dp(10), dp(7));
         }
         if (expandedNotice != null) padMediaCard(expandedNotice.getChildAt(0));
         int right = Math.max(0, screenRightInset - edge);
@@ -1120,10 +1122,6 @@ public final class DashboardActivity extends Activity implements LocationListene
                 compactGuidance.setLayoutParams(box);
             }
         }
-    }
-
-    private int expandedLeftPadding(int normalDp) {
-        return Math.max(dp(normalDp), screenLeftInset + dp(7) - dashboardRoot.getPaddingLeft());
     }
 
     @Override public void onBackPressed() {
@@ -1424,8 +1422,8 @@ public final class DashboardActivity extends Activity implements LocationListene
         int width = dashboardStage.getWidth();
         int height = dashboardStage.getHeight();
         if (!compactDashboard || width <= 0 || height <= 0) return;
-        int x = Math.max(Math.round(width * .031f), screenLeftInset + dp(7) - dashboardRoot.getPaddingLeft());
         int column = Math.round(width * .25f) + dp(6);
+        int x = Math.max(0, (DashboardStage.compactPanelWidth(width) - column) / 2);
         int top = Math.round(height * .019f);
         placeCompact(compactPanel, DashboardStage.compactPanelWidth(width), -1, 0, 0, 0, Gravity.LEFT);
         placeCompact(currentTime, -2, dp(26), 0, top, 0, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
@@ -1963,11 +1961,7 @@ public final class DashboardActivity extends Activity implements LocationListene
         musicCover = new ImageView(this);
         musicCover.setScaleType(ImageView.ScaleType.CENTER_CROP);
         showMusicCover(null);
-        musicCover.setContentDescription("音乐封面，长按查看蓝牙设备");
-        musicCover.setOnLongClickListener(v -> {
-            showBluetoothSetup();
-            return true;
-        });
+        musicCover.setContentDescription("音乐封面");
 
         LinearLayout song = group(true);
         song.setGravity(Gravity.CENTER_VERTICAL);
@@ -1990,14 +1984,7 @@ public final class DashboardActivity extends Activity implements LocationListene
             pad(musicArtist, 0, weatherVisible ? 1 : 2, 0, 1);
         }
         song.addView(musicArtist, new LinearLayout.LayoutParams(-1, -2));
-        song.setOnClickListener(v -> {
-            if (bluetooth.linked() && (!bluetoothNotifications || bluetoothMedia == null)) showBluetoothSetup();
-            else musicSettings();
-        });
-        song.setOnLongClickListener(v -> {
-            showBluetoothSetup();
-            return true;
-        });
+        song.setOnClickListener(v -> musicSettings());
 
         play = transportButton(DashIcon.Kind.PLAY, "播放或暂停", PlaybackState.ACTION_PLAY_PAUSE, true, () -> {
             PlaybackState state = media.getPlaybackState();
@@ -2274,7 +2261,27 @@ public final class DashboardActivity extends Activity implements LocationListene
     }
 
     private AlertDialog.Builder dialogBuilder() {
-        return new AlertDialog.Builder(this, theme.dark ? R.style.NightDialog : R.style.DayDialog);
+        return new AlertDialog.Builder(this, theme.dark ? R.style.NightDialog : R.style.DayDialog) {
+            @Override public AlertDialog create() {
+                AlertDialog dialog = super.create();
+                Window window = dialog.getWindow();
+                window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                window.setStatusBarColor(theme.background);
+                window.setNavigationBarColor(theme.background);
+                if (Build.VERSION.SDK_INT >= 28) {
+                    WindowManager.LayoutParams attrs = window.getAttributes();
+                    attrs.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                            ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                            : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                    window.setAttributes(attrs);
+                }
+                fullscreen(window);
+                dialog.setOnShowListener(shown -> fullscreen(window));
+                DialogIdleTimeout.install(dialog);
+                return dialog;
+            }
+        };
     }
 
     private void styleSystemBars() {
@@ -3132,7 +3139,7 @@ public final class DashboardActivity extends Activity implements LocationListene
             refreshArtwork(supplied == null ? null : supplied.getDescription().getIconBitmap(),
                     supplied == null ? null : supplied.getDescription().getIconUri(), title, artist, bluetoothMedia.albumForLookup());
             setMusicProgress(bluetoothMedia.progress(SystemClock.elapsedRealtime()),
-                    Math.round(bluetoothMedia.duration * 1000));
+                    Math.round(bluetoothMedia.progressDuration() * 1000));
             equip(prev, bluetoothMedia.supports(AppleBle.PREVIOUS));
             equip(next, bluetoothMedia.supports(AppleBle.NEXT));
             equip(play, bluetoothMedia.playPauseCommand() >= 0);
@@ -3326,10 +3333,7 @@ public final class DashboardActivity extends Activity implements LocationListene
     }
 
     private void musicSettings() {
-        if (bluetoothMedia != null) {
-            showBluetoothSetup();
-            return;
-        }
+        if (bluetooth.linked() || bluetoothMedia != null) return;
         try {
             getSystemService(MediaSessionManager.class).getActiveSessions(new ComponentName(this, MediaAccess.class));
             Intent player = getPackageManager().getLaunchIntentForPackage("com.unicornsonlsd.finamp");
@@ -4322,7 +4326,7 @@ public final class DashboardActivity extends Activity implements LocationListene
     }
 
     private void padMediaCard(View view) {
-        view.setPadding(expandedLeftPadding(12), dp(8), dp(12), dp(10));
+        view.setPadding(dp(12), dp(8), dp(12), dp(10));
     }
 
     private int dp(int value) { return Math.round(getResources().getDisplayMetrics().density * value); }

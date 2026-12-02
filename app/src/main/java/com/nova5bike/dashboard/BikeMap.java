@@ -3,10 +3,12 @@ package com.nova5bike.dashboard;
 import android.content.Context;
 import android.location.Location;
 import android.net.Uri;
+import android.os.Build;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
@@ -38,6 +40,12 @@ final class BikeMap extends WebView {
         getSettings().setAllowFileAccess(false);
         getSettings().setAllowContentAccess(false);
         getSettings().setSupportMultipleWindows(false);
+        // The page owns both palettes; system darkening must not recolor the map a second time.
+        if (Build.VERSION.SDK_INT >= 29) {
+            setForceDarkAllowed(false);
+            getSettings().setForceDark(WebSettings.FORCE_DARK_OFF);
+        }
+        if (Build.VERSION.SDK_INT >= 33) getSettings().setAlgorithmicDarkeningAllowed(false);
         setWebViewClient(new WebViewClient() {
             @Override public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
                 if (RideLog.due("map.resource_error", 2000)) RideLog.event("map.resource_error",

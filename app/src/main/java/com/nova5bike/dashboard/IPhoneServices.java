@@ -413,7 +413,7 @@ final class IPhoneServices extends BluetoothGattCallback {
         RideLog.event("gatt.services", "ancs", notificationsReady, "ams", mediaReady,
                 "trackSubscription", mediaTrackRegistered, "playerSubscription", mediaPlayerRegistered,
                 "serviceChangeSubscription", serviceChangeSubscribed, "playing", media.playing,
-                "titleLength", media.title.length(), "progressMs", media.progress(SystemClock.elapsedRealtime()) * media.duration * 1000);
+                "titleLength", media.title.length(), "progressMs", media.progress(SystemClock.elapsedRealtime()) * media.progressDuration() * 1000);
         if (notificationsReady || mediaReady) ui.removeCallbacks(setupTimedOut);
         listener.servicesChanged(notificationsReady, mediaReady ? media : null);
     }
@@ -494,6 +494,7 @@ final class IPhoneServices extends BluetoothGattCallback {
             if (!readSuperseded) {
                 media.update(key >>> 8, key & 255, AppleBle.text(value, 0, value.length), SystemClock.elapsedRealtime());
                 media.markIncomplete(key >>> 8, key & 255, false);
+                if (key == 0x0203 && media.needsPlaybackRefresh()) queueFullMediaAttribute(1);
                 publish();
             }
         }
@@ -566,6 +567,9 @@ final class IPhoneServices extends BluetoothGattCallback {
                 media.update(entity, attribute, AppleBle.text(copy, 3, copy.length - 3), SystemClock.elapsedRealtime());
                 media.markIncomplete(entity, attribute, truncated);
                 if (truncated) queueFullMediaAttribute(key);
+                // Also read when playback info arrived before duration; AMS need not
+                // send another position notification after its metadata update.
+                if (entity == 2 && attribute == 3 && media.needsPlaybackRefresh()) queueFullMediaAttribute(1);
                 RideLog.event("ams.field", "entity", entity, "attribute", attribute, "truncated", truncated,
                         "bytes", copy.length - 3);
                 publish();

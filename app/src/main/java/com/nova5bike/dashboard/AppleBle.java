@@ -93,6 +93,9 @@ final class AppleBle {
         long receivedAt;
         int commands;
         private int incompleteFields;
+        private double progressDuration;
+        private boolean hasPosition, waitingForPosition;
+        private float heldProgress;
 
         void markIncomplete(int entity, int field, boolean incomplete) {
             if (entity != 2 || field > 2) return;
@@ -129,7 +132,17 @@ final class AppleBle {
                 if (attribute == 0) artist = value;
                 if (attribute == 1) album = value;
                 if (attribute == 2) title = value;
-                if (attribute == 3) duration = number(value);
+                if (attribute == 3) {
+                    double updated = number(value);
+                    if (updated != duration) {
+                        // AMS sends duration and position separately. Keep a coherent display
+                        // until a position sample arrives for the changed duration.
+                        heldProgress = progress(now);
+                        waitingForPosition = hasPosition && progressDuration > 0 && updated > 0;
+                        duration = updated;
+                        if (!waitingForPosition) progressDuration = updated;
+                    }
+                }
             } else if (entity == 0 && attribute == 0) {
                 if (!player.equals(value)) {
                     title = "";
@@ -137,6 +150,9 @@ final class AppleBle {
                     album = "";
                     duration = elapsed = rate = 0;
                     playing = false;
+                    progressDuration = 0;
+                    hasPosition = waitingForPosition = false;
+                    heldProgress = 0;
                 }
                 player = value;
             } else if (entity == 0 && attribute == 1) {
@@ -146,14 +162,26 @@ final class AppleBle {
                 rate = number(fields[1]);
                 elapsed = number(fields[2]);
                 receivedAt = now;
+                hasPosition = true;
+                // An old end/stop notification may follow the new duration. Do not let
+                // that sample turn a completed track into (old position / new duration).
+                if (!waitingForPosition || heldProgress < 1f || elapsed < progressDuration) {
+                    progressDuration = duration;
+                    waitingForPosition = false;
+                }
             }
         }
 
         float progress(long now) {
-            if (duration <= 0) return 0;
+            if (waitingForPosition) return heldProgress;
+            if (progressDuration <= 0) return 0;
             double position = elapsed + (playing ? Math.max(0, now - receivedAt) * rate / 1000 : 0);
-            return (float) Math.max(0, Math.min(1, position / duration));
+            return (float) Math.max(0, Math.min(1, position / progressDuration));
         }
+
+        double progressDuration() { return progressDuration; }
+
+        boolean needsPlaybackRefresh() { return waitingForPosition; }
 
         private static double number(String value) {
             try {

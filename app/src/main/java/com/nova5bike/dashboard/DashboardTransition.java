@@ -167,7 +167,8 @@ final class DashboardTransition extends View {
                     }
                 } else {
                     canvas.translate(-view.getScrollX(), -view.getScrollY());
-                    view.draw(canvas);
+                    if (view instanceof SpeedChart) ((SpeedChart) view).drawForTransition(canvas);
+                    else view.draw(canvas);
                 }
                 canvas.restoreToCount(saved);
             } catch (IllegalArgumentException failure) {
@@ -278,11 +279,16 @@ final class DashboardTransition extends View {
     private final float density;
     private Scene expanded, compact;
     private float progress;
+    private final Paint curveMask = new Paint();
 
     DashboardTransition(Context context) {
         super(context);
         density = getResources().getDisplayMetrics().density;
         panelMask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+        curveMask.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_OUT));
+        curveMask.setShader(new LinearGradient(0, 0, 1, 0,
+                new int[]{0xff000000, 0, 0, 0xff000000}, new float[]{0, .21f, .79f, 1},
+                Shader.TileMode.CLAMP));
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         setVisibility(INVISIBLE);
     }
@@ -371,7 +377,21 @@ final class DashboardTransition extends View {
                     (to.bounds.top - from.bounds.top) * (vertical - progress));
 
         }
-        draw(canvas, progress <= 0 ? from : to, between, mix(from.alpha, to.alpha));
+        if ("speed curve".equals(key)) {
+            // Snapshots contain no edge fade. Animate only the mask, so the middle
+            // stays unchanged and both endpoints match their live chart exactly.
+            int layer = canvas.saveLayer(between, null);
+            draw(canvas, progress <= 0 ? from : to, between, mix(from.alpha, to.alpha));
+            int mask = canvas.save();
+            canvas.translate(between.left, between.top);
+            canvas.scale(between.width(), between.height());
+            curveMask.setAlpha(Math.round(255 * progress));
+            canvas.drawRect(0, 0, 1, 1, curveMask);
+            canvas.restoreToCount(mask);
+            canvas.restoreToCount(layer);
+        } else {
+            draw(canvas, progress <= 0 ? from : to, between, mix(from.alpha, to.alpha));
+        }
     }
 
     private void positionLine(TextLine from, TextLine to, PositionedLine line) {

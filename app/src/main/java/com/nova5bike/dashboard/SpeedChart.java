@@ -69,6 +69,17 @@ final class SpeedChart extends View {
         invalidate();
     }
 
+    void drawForTransition(Canvas canvas) {
+        // The transition applies its own animated edge mask to the unfaded snapshot.
+        boolean previous = edgeFade;
+        edgeFade = false;
+        try {
+            draw(canvas);
+        } finally {
+            edgeFade = previous;
+        }
+    }
+
     private void updateEdgeMask(int width) {
         if (width > 0) edgeMask.setShader(new LinearGradient(0, 0, width, 0,
                 new int[]{0, 0xff000000, 0xff000000, 0}, new float[]{0, .21f, .79f, 1},
