@@ -81,7 +81,6 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
-import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -224,7 +223,7 @@ public final class DashboardActivity extends Activity implements LocationListene
     private final Rect statusInkBounds = new Rect();
     private final TextPaint statusInkPaint = new TextPaint();
     private TextView vehicleBattery, vehicleRange;
-    private Switch ninebotLinkSwitch;
+    private final VehicleTextGlow vehicleTextGlow = new VehicleTextGlow();
     private NinebotVehicle ninebot;
     private ConnectivityManager connectivity;
     private WifiManager wifi;
@@ -491,6 +490,7 @@ public final class DashboardActivity extends Activity implements LocationListene
     @Override protected void onStart() {
         super.onStart();
         visible = true;
+        vehicleTextGlow.foreground(true);
         RideLog.event("app.start");
         ui.post(diagnosticsTick);
         displayGpsSpeed();
@@ -517,6 +517,7 @@ public final class DashboardActivity extends Activity implements LocationListene
         RideLog.event("app.resume");
         displayRotation.start();
         ninebot.setForeground(true);
+        connectNinebotAutomatically();
     }
 
     @Override protected void onPause() {
@@ -532,6 +533,7 @@ public final class DashboardActivity extends Activity implements LocationListene
         RideLog.event("app.stop");
         ui.removeCallbacks(diagnosticsTick);
         visible = false;
+        vehicleTextGlow.foreground(false);
         weatherGeneration++;
         weatherLoading = false;
         if (weatherRequest != null) weatherRequest.cancel(true);
@@ -1715,7 +1717,6 @@ public final class DashboardActivity extends Activity implements LocationListene
         expandedVibration = addRideReading(motion);
 
         LinearLayout vehicle = expandedReadingRow();
-        vehicle.setVisibility(View.GONE);
         vehiclePanel = vehicle;
         details.addView(vehicle, new LinearLayout.LayoutParams(-1, 0, 1));
         vehicleRange = addRideReading(vehicle);
@@ -1857,39 +1858,40 @@ public final class DashboardActivity extends Activity implements LocationListene
 
     private void refreshVehicle() {
         boolean connected = ninebot.connected();
-        int visibility = connected ? View.VISIBLE : View.GONE;
+        int visibility = View.VISIBLE;
         if (vehiclePanel.getVisibility() != visibility) {
             vehiclePanel.setVisibility(visibility);
             alignStatusIcons();
             expandedReadingSizes.fit();
         }
-        if (ninebotLinkSwitch != null) ninebotLinkSwitch.setChecked(connected);
         if (compactVehicle != null && compactVehicle.getVisibility() != visibility) {
             compactVehicle.setVisibility(visibility);
             if (compactDashboard) positionCompactDashboard();
             compactReadingSizes.fit();
         }
-        if (!connected) return;
         NinebotVehicle.Reading reading = ninebot.reading();
-        boolean old = reading.old();
-        String battery = reading.percent < 0 ? "—" : reading.percent + "%";
-        String range = reading.range.isEmpty() ? "—" : reading.range;
-        boolean expandedChanged = setReadingText(vehicleBattery, battery, "车辆电量");
-        expandedChanged |= setReadingText(vehicleRange, range, "预计续航");
+        VehicleDisplay display = new VehicleDisplay(connected, reading.percent, reading.range, reading.old());
+        boolean expandedChanged = setReadingText(vehicleBattery, display.battery, "车辆电量");
+        expandedChanged |= setReadingText(vehicleRange, display.range, "预计续航");
         if (expandedChanged) expandedReadingSizes.fit();
-        int vehicleTextColor = old ? theme.muted : theme.text;
-        vehicleBattery.setTextColor(vehicleTextColor);
-        vehicleRange.setTextColor(vehicleTextColor);
+        int normalColor = display.old ? theme.muted : theme.text;
+        int red = theme.dark ? 0xffff8078 : 0xffbe2534;
+        int batteryColor = display.batteryLow ? red : normalColor;
+        int rangeColor = display.rangeLow ? red : normalColor;
+        vehicleBattery.setTextColor(batteryColor);
+        vehicleRange.setTextColor(rangeColor);
         if (compactVehicle != null) {
-            boolean compactChanged = compactBattery.show(battery);
-            compactChanged |= setReadingText(compactRange.value, range, "预计续航");
+            boolean compactChanged = compactBattery.show(display.battery);
+            compactChanged |= setReadingText(compactRange.value, display.range, "预计续航");
             if (compactChanged) compactReadingSizes.fit();
-            compactBattery.value.setTextColor(vehicleTextColor);
-            compactRange.value.setTextColor(vehicleTextColor);
-            compactCharge.setVisibility(reading.percent < 0 ? View.INVISIBLE : View.VISIBLE);
-            if (reading.percent >= 0) compactCharge.setProgress(reading.percent);
-            compactCharge.setProgressTintList(ColorStateList.valueOf(old ? theme.muted : theme.accent));
+            compactBattery.value.setTextColor(batteryColor);
+            compactRange.value.setTextColor(rangeColor);
+            compactCharge.setVisibility(display.percent < 0 ? View.INVISIBLE : View.VISIBLE);
+            if (display.percent >= 0) compactCharge.setProgress(display.percent);
+            compactCharge.setProgressTintList(ColorStateList.valueOf(display.old ? theme.muted : theme.accent));
         }
+        vehicleTextGlow.update(red, display.rangeCritical, display.batteryCritical, vehicleRange, vehicleBattery,
+                compactRange == null ? null : compactRange.value, compactBattery == null ? null : compactBattery.value);
     }
 
     private static boolean setReadingText(TextView view, String text, String label) {
@@ -1897,14 +1899,15 @@ public final class DashboardActivity extends Activity implements LocationListene
         if (changed) {
             SpannableString value = new SpannableString(text);
             int unit = text.endsWith("%") || text.endsWith("g") || text.endsWith("℃")
-                    ? text.length() - 1 : text.indexOf(' ');
+                    ? text.length() - 1 : "-km".equals(text) ? 1 : text.indexOf(' ');
             if (unit > 0) {
                 value.setSpan(new RelativeSizeSpan(READING_UNIT_SCALE), unit, text.length(),
                         Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             view.setText(value);
         }
-        String description = label + ("—".equals(text) ? "未知" : " " + text);
+        boolean unknown = "—".equals(text) || "-%".equals(text) || "-km".equals(text);
+        String description = label + (unknown ? "未知" : " " + text);
         if (!TextUtils.equals(view.getContentDescription(), description)) view.setContentDescription(description);
         return changed;
     }
@@ -2177,34 +2180,15 @@ public final class DashboardActivity extends Activity implements LocationListene
             dialog.dismiss();
             showPlaceSearch(true);
         }, 3);
-        Switch association = new Switch(dialog.getContext());
-        ninebotLinkSwitch = association;
-        styleLabel(association, "九号APP关联", 15, TextTone.PRIMARY, false);
-        association.setGravity(Gravity.CENTER_VERTICAL);
-        association.setBackground(clickable(Color.TRANSPARENT, 8));
-        pad(association, 4, 0, 4, 0);
-        association.setChecked(ninebot.connected());
-        association.setOnClickListener(v -> changeNinebotAssociation(association.isChecked()));
-        entries.addView(association, new LinearLayout.LayoutParams(-1, dp(40)));
         addSettingsRow(entries, "版本号", installedVersion(), null);
         dialog.setOnDismissListener(v -> {
-            ninebotLinkSwitch = null;
             homeAddressValue = null;
         });
         showCenteredDialog(dialog);
     }
 
-    private void changeNinebotAssociation(boolean enabled) {
-        if (!enabled) {
-            ninebot.disconnect();
-            return;
-        }
-        if (!ninebot.available()) {
-            refreshVehicle();
-            toast("请先安装并登录支持车辆小组件的九号出行");
-            return;
-        }
-        Intent permission = ninebot.connect();
+    private void connectNinebotAutomatically() {
+        Intent permission = ninebot.connectAutomatically();
         if (permission == null) return;
         try {
             startActivityForResult(permission, REQUEST_NINEBOT_WIDGET);

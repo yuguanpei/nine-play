@@ -55,6 +55,7 @@ final class NinebotVehicle {
     private VehicleView widget;
     private Reading reading;
     private boolean foreground, listening;
+    private boolean automaticBindingAttempted;
     private long nextRefreshAt;
 
     NinebotVehicle(Context context, Handler ui, Runnable changed) {
@@ -102,6 +103,14 @@ final class NinebotVehicle {
         return new Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, PROVIDER);
+    }
+
+    Intent connectAutomatically() {
+        if (!foreground || widgetInfo() != null || automaticBindingAttempted || !available()) return null;
+        // Ask once per app instance when Android requires consent; never loop on a declined dialog.
+        automaticBindingAttempted = true;
+        RideLog.event("vehicle.auto_connect");
+        return connect();
     }
 
     void bindingFinished() {

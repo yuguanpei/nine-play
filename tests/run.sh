@@ -16,6 +16,7 @@ node "$root/tests/map.test.js"
     "$sources/RideSensors.java" "$sources/VibrationReading.java" "$sources/RideLog.java" \
     "$sources/BikeBluetooth.java" "$sources/AppleBle.java" "$sources/IPhoneServices.java" "$root/tests/BluetoothInstallTest.java" "$root/tests/MediaMetadataTest.java" \
     "$sources/NavigationPlan.java" "$root/tests/NavigationPlanTest.java" \
+    "$sources/VehicleDisplay.java" "$sources/VehicleTextGlow.java" "$root/tests/VehicleDisplayTest.java" \
     "$sources/HeadingReading.java" "$sources/HeadingFrame.java" "$sources/RouteSamples.java" "$sources/VolumeKeys.java" \
     "$root/tests/HeadingReadingTest.java" "$root/tests/RouteSamplesTest.java" "$root/tests/VolumeKeysTest.java" \
     "$sources/ChartAnimation.java" "$root/tests/RideReadingsTest.java" "$root/tests/DisplayTransitionsTest.java" \
@@ -25,6 +26,7 @@ node "$root/tests/map.test.js"
 "$jdk/bin/java" -classpath "$stage:$android_jar" com.nova5bike.dashboard.DisplayTransitionsTest
 "$jdk/bin/java" -classpath "$stage:$android_jar" com.nova5bike.dashboard.DashboardDisplayTest
 "$jdk/bin/java" -classpath "$stage:$android_jar" com.nova5bike.dashboard.WeatherReadingTest
+"$jdk/bin/java" -classpath "$stage:$android_jar" com.nova5bike.dashboard.VehicleDisplayTest
 
 "$jdk/bin/java" -classpath "$stage:$android_jar" com.nova5bike.dashboard.HeadingReadingTest
 "$jdk/bin/java" -classpath "$stage:$android_jar" com.nova5bike.dashboard.RouteSamplesTest
