@@ -37,7 +37,7 @@ elif [[ -f "$legacy_config" ]]; then
 fi
 "$tools/aapt2" compile --dir "$app/res" -o "$stage/res.zip"
 "$tools/aapt2" link -I "$android_jar" --manifest "$app/AndroidManifest.xml" \
-    --version-code 153 --version-name 1.0.9 -A "$stage/assets" \
+    --version-code 154 --version-name 1.0.4 -A "$stage/assets" \
     --java "$stage/gen" -o "$stage/unsigned.apk" "$stage/res.zip"
 
 sources=("$app"/java/com/nova5bike/dashboard/*.java "$stage"/gen/com/nova5bike/dashboard/R.java)
