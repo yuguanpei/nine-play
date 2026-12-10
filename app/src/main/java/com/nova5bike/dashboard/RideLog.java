@@ -28,6 +28,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
 /** Bounded, local-only road-test evidence. No notification bodies, media titles, or credentials. */
 final class RideLog {
@@ -58,7 +59,10 @@ final class RideLog {
                     }, "NinePlayLogs");
                     thread.setDaemon(true);
                     return thread;
-                }, (task, executor) -> dropped.incrementAndGet());
+                }, (task, executor) -> {
+                    if (task instanceof StorageTask) ((StorageTask) task).unavailable();
+                    else dropped.incrementAndGet();
+                });
     }
 
     static synchronized void init(Context context) {
@@ -150,6 +154,57 @@ final class RideLog {
                 long length = file.length();
                 if (file.delete()) total -= length;
             }
+        }
+    }
+
+    static final class Storage {
+        final LogFiles.Usage usage;
+        final LogFiles.Cleared cleared;
+        final String error;
+        Storage(LogFiles.Usage usage, LogFiles.Cleared cleared, String error) {
+            this.usage = usage; this.cleared = cleared; this.error = error;
+        }
+    }
+
+    /** The callback may run on the writer thread; no file I/O runs on the UI thread. */
+    static void storage(boolean clear, Consumer<Storage> callback) {
+        RideLog log = shared;
+        if (log == null) {
+            callback.accept(new Storage(null, null, "日志尚未就绪"));
+            return;
+        }
+        log.writer.execute(new StorageTask(log, clear, callback));
+    }
+
+    private static final class StorageTask implements Runnable {
+        private final RideLog log;
+        private final boolean clear;
+        private final Consumer<Storage> callback;
+        StorageTask(RideLog log, boolean clear, Consumer<Storage> callback) {
+            this.log = log; this.clear = clear; this.callback = callback;
+        }
+        void unavailable() { callback.accept(new Storage(null, null, "日志忙，请稍后重试")); }
+        @Override public void run() {
+            Storage result;
+            try {
+                LogFiles.Cleared cleared = null;
+                if (clear) {
+                    // Closing first prevents subsequent writes to an unlinked file. The next
+                    // queued event opens a fresh segment using the existing rotation logic.
+                    FileOutputStream previous = log.output;
+                    log.output = null;
+                    log.current = null;
+                    log.size = 0;
+                    if (previous != null) previous.close();
+                    cleared = LogFiles.clear(log.directory);
+                }
+                result = new Storage(cleared == null ? LogFiles.usage(log.directory) : cleared.remaining,
+                        cleared, null);
+            } catch (IOException | SecurityException error) {
+                Log.w("NinePlayLog", "Diagnostic storage operation failed", error);
+                result = new Storage(null, null, clear ? "清理失败，请重试" : "无法读取日志用量");
+            }
+            callback.accept(result);
         }
     }
 

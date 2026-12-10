@@ -316,7 +316,7 @@ public final class DashboardActivity extends Activity implements LocationListene
     private long nextReroute;
     private long navigationSavedAt = -1;
     private int homeSaveGeneration;
-    private TextView homeAddressValue;
+    private TextView homeAddressValue, logUsageValue;
     private boolean visible, mapReady;
     private boolean headingUp = true, idleHeadingUp = true, routeOverview, overviewHeadingUp, turnsExpanded;
     private static final long OVERVIEW_TIMEOUT_MS = 15_000;
@@ -2180,11 +2180,70 @@ public final class DashboardActivity extends Activity implements LocationListene
             dialog.dismiss();
             showPlaceSearch(true);
         }, 3);
+        logUsageValue = addSettingsRow(entries, "日志", "读取中…", this::showLogStorage);
         addSettingsRow(entries, "版本号", installedVersion(), null);
+        TextView addressValue = homeAddressValue, usageValue = logUsageValue;
         dialog.setOnDismissListener(v -> {
-            homeAddressValue = null;
+            if (homeAddressValue == addressValue) homeAddressValue = null;
+            if (logUsageValue == usageValue) logUsageValue = null;
         });
         showCenteredDialog(dialog);
+        RideLog.storage(false, result -> ui.post(() -> {
+            if (!isDestroyed() && dialog.isShowing()) {
+                usageValue.setText(result.error == null ? result.usage.text() : "读取失败");
+            }
+        }));
+    }
+
+    private void showLogStorage() {
+        AlertDialog dialog = dialogBuilder().setTitle("日志").setMessage("读取中…")
+                .setPositiveButton("清理日志", null).setNegativeButton("返回", null).create();
+        boolean[] clearing = {false};
+        Runnable refresh = new Runnable() {
+            @Override public void run() {
+                if (isDestroyed() || !dialog.isShowing()) return;
+                if (clearing[0]) { ui.postDelayed(this, 2000); return; }
+                RideLog.storage(false, result -> ui.post(() -> {
+                    if (isDestroyed() || !dialog.isShowing()) return;
+                    if (!clearing[0]) renderLogStorage(dialog, result);
+                    ui.postDelayed(this, 2000);
+                }));
+            }
+        };
+        dialog.setOnDismissListener(v -> ui.removeCallbacks(refresh));
+        showCenteredDialog(dialog);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            AlertDialog confirmation = dialogBuilder().setTitle("清理日志？")
+                    .setMessage("已有诊断日志将被删除，清理后会继续记录。")
+                    .setNegativeButton("取消", null).setPositiveButton("清理", (prompt, which) -> {
+                        if (isDestroyed() || !dialog.isShowing() || clearing[0]) return;
+                        clearing[0] = true;
+                        dialog.setMessage("正在清理…");
+                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+                        RideLog.storage(true, result -> ui.post(() -> {
+                            clearing[0] = false;
+                            if (isDestroyed()) return;
+                            if (dialog.isShowing()) renderLogStorage(dialog, result);
+                            if (result.error != null) toast(result.error);
+                            else if (result.cleared.failed > 0) toast("部分日志未能清理，请重试");
+                            else toast("已清理 " + LogFiles.format(result.cleared.bytes));
+                        }));
+                    }).create();
+            showCenteredDialog(confirmation);
+        });
+        refresh.run();
+    }
+
+    private void renderLogStorage(AlertDialog dialog, RideLog.Storage result) {
+        if (result.error != null) {
+            dialog.setMessage(result.error);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            return;
+        }
+        dialog.setMessage("已用 " + result.usage.text() + "\n" + result.usage.files + " 个日志文件");
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(result.usage.files > 0);
+        if (logUsageValue != null) logUsageValue.setText(result.usage.text());
     }
 
     private void connectNinebotAutomatically() {
